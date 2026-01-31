@@ -1,109 +1,53 @@
 import { App, TFile } from "obsidian";
-
-export interface BaseRow {
-    id: string;
-    [key: string]: any;
-}
-
-export interface BaseData {
-    rows: BaseRow[];
-    [key: string]: any;
-}
+import { BaseBlockIO } from "./baseBlock";
 
 export class BasesAdapter {
     private app: App;
+    private io: BaseBlockIO;
 
     constructor(app: App) {
         this.app = app;
+        this.io = new BaseBlockIO(app);
     }
 
-    /**
-     * Locate the Base JSON file inside the vault.
-     * Bases stores each Base as a JSON file under:
-     *   .obsidian/bases/<baseId>.json
-     */
-    private getBaseFile(baseId: string): TFile | null {
-        const path = `.obsidian/bases/${baseId}.json`;
-        const file = this.app.vault.getAbstractFileByPath(path);
-
-        if (file instanceof TFile) return file;
-
-        console.warn(`BasesAdapter: Base file not found at ${path}`);
-        return null;
+    async getRows(baseNotePath: string) {
+        const result = await this.io.readBaseBlock(baseNotePath);
+        if (!result) return [];
+        return result.block.rows;
     }
 
-    /**
-     * Read and parse the Base JSON file.
-     */
-    async readBase(baseId: string): Promise<BaseData | null> {
-        const file = this.getBaseFile(baseId);
-        if (!file) return null;
+    async addRow(baseNotePath: string, row: any) {
+        const result = await this.io.readBaseBlock(baseNotePath);
+        if (!result) return;
 
-        try {
-            const raw = await this.app.vault.read(file);
-            return JSON.parse(raw);
-        } catch (err) {
-            console.error("BasesAdapter.readBase error:", err);
-            return null;
-        }
+        const { block } = result;
+        block.rows.push(row);
+
+        await this.io.writeBaseBlock(baseNotePath, block);
     }
 
-    /**
-     * Write updated Base JSON back to disk.
-     */
-    async writeBase(baseId: string, data: BaseData): Promise<void> {
-        const file = this.getBaseFile(baseId);
-        if (!file) return;
+    async updateRow(baseNotePath: string, rowId: string, updates: any) {
+        const result = await this.io.readBaseBlock(baseNotePath);
+        if (!result) return;
 
-        try {
-            const json = JSON.stringify(data, null, 2);
-            await this.app.vault.modify(file, json);
-        } catch (err) {
-            console.error("BasesAdapter.writeBase error:", err);
-        }
+        const { block } = result;
+
+        const idx = block.rows.findIndex(r => r.id === rowId);
+        if (idx === -1) return;
+
+        block.rows[idx] = { ...block.rows[idx], ...updates };
+
+        await this.io.writeBaseBlock(baseNotePath, block);
     }
 
-    /**
-     * Return all rows from the Base.
-     */
-    async getRows(baseId: string): Promise<BaseRow[]> {
-        const base = await this.readBase(baseId);
-        return base?.rows ?? [];
-    }
+    async deleteRow(baseNotePath: string, rowId: string) {
+        const result = await this.io.readBaseBlock(baseNotePath);
+        if (!result) return;
 
-    /**
-     * Add a new row to the Base.
-     */
-    async addRow(baseId: string, row: BaseRow): Promise<void> {
-        const base = await this.readBase(baseId);
-        if (!base) return;
+        const { block } = result;
 
-        base.rows.push(row);
-        await this.writeBase(baseId, base);
-    }
+        block.rows = block.rows.filter(r => r.id !== rowId);
 
-    /**
-     * Update an existing row by ID.
-     */
-    async updateRow(baseId: string, rowId: string, updates: any): Promise<void> {
-        const base = await this.readBase(baseId);
-        if (!base) return;
-
-        const row = base.rows.find(r => r.id === rowId);
-        if (!row) return;
-
-        Object.assign(row, updates);
-        await this.writeBase(baseId, base);
-    }
-
-    /**
-     * Delete a row by ID.
-     */
-    async deleteRow(baseId: string, rowId: string): Promise<void> {
-        const base = await this.readBase(baseId);
-        if (!base) return;
-
-        base.rows = base.rows.filter(r => r.id !== rowId);
-        await this.writeBase(baseId, base);
+        await this.io.writeBaseBlock(baseNotePath, block);
     }
 }
