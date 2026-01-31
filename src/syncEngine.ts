@@ -32,8 +32,8 @@ export class SyncEngine {
             return;
         }
 
-        if (!this.settings.baseId) {
-            console.warn("SyncEngine: Missing Base ID — skipping sync.");
+        if (!this.settings.baseNotePath) {
+            console.warn("SyncEngine: Missing Base note path — skipping sync.");
             return;
         }
 
@@ -42,7 +42,7 @@ export class SyncEngine {
         console.log(`SyncEngine: Fetched ${nocoRows.length} rows from NocoDB`);
 
         // 2. Fetch rows from Base
-        const baseRows = await this.bases.getRows(this.settings.baseId);
+        const baseRows = await this.bases.getRows(this.settings.baseNotePath);
         console.log(`SyncEngine: Loaded ${baseRows.length} rows from Base`);
 
         // 3. Compute diffs
@@ -57,7 +57,7 @@ export class SyncEngine {
         // 4. Apply creates (Noco → Base)
         for (const row of diffs.toCreate) {
             const newRow = this.mapNocoToBaseRow(row);
-            await this.bases.addRow(this.settings.baseId, newRow);
+            await this.bases.addRow(this.settings.baseNotePath, newRow);
         }
 
         // 5. Apply updates (Noco → Base) with conflict resolution
@@ -68,7 +68,7 @@ export class SyncEngine {
 
             if (winner === "noco") {
                 const updates = this.mapNocoToBaseRow(nocoRow);
-                await this.bases.updateRow(this.settings.baseId, baseRow.id, {
+                await this.bases.updateRow(this.settings.baseNotePath, baseRow.id, {
                     ...updates,
                     updated_date: new Date().toISOString()
                 });
@@ -77,7 +77,7 @@ export class SyncEngine {
 
         // 6. Apply deletes (Noco → Base)
         for (const baseRow of diffs.toDelete) {
-            await this.bases.deleteRow(this.settings.baseId, baseRow.id);
+            await this.bases.deleteRow(this.settings.baseNotePath, baseRow.id);
         }
 
         console.log("SyncEngine: Sync from NocoDB complete.");
@@ -89,7 +89,12 @@ export class SyncEngine {
     async syncFromBase() {
         console.log("SyncEngine: Starting sync from Base → NocoDB…");
 
-        const baseRows = await this.bases.getRows(this.settings.baseId);
+        if (!this.settings.baseNotePath) {
+            console.warn("SyncEngine: Missing Base note path — skipping sync.");
+            return;
+        }
+
+        const baseRows = await this.bases.getRows(this.settings.baseNotePath);
         const nocoRows = await this.noco.listRows();
 
         const nocoById = new Map<string, any>();
@@ -102,7 +107,7 @@ export class SyncEngine {
                 const created = await this.noco.createRow(payload);
 
                 if (created?.id) {
-                    await this.bases.updateRow(this.settings.baseId, baseRow.id, {
+                    await this.bases.updateRow(this.settings.baseNotePath, baseRow.id, {
                         noco_id: String(created.id),
                         updated_date: new Date().toISOString()
                     });
